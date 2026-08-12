@@ -38,6 +38,7 @@ describe('utils', () => {
                 status: 401,
                 statusText: 'Unauthorized',
                 headers: {
+                    has: jest.fn(() => false),
                     get: jest.fn((header) => {
                         if (header === 'www-authenticate') {
                             return 'NTLM TlRMTVNTUAACAAAA...';
@@ -49,17 +50,19 @@ describe('utils', () => {
             
             (fetchClient as jest.Mock).mockResolvedValue(mockResponse);
             
-            const result = await getNtlmChallenge('NTLM TlRMTVNTUABB...', 'https://example.com/');
+            const result = await getNtlmChallenge('NTLM TlRMTVNTUABB...', '', 'https://example.com/');
             
             expect(result).toEqual({
                 success: true,
                 header: 'NTLM TlRMTVNTUAACAAAA...',
-                status: 401
+                status: 401,
+                cookie: ''
             });
             expect(fetchClient).toHaveBeenCalledWith('https://example.com/sso/challenge', {
                 method: 'GET',
                 headers: {
-                    Authorization: 'NTLM TlRMTVNTUABB...'
+                    Authorization: 'NTLM TlRMTVNTUABB...',
+                    cookie: ''
                 }
             });
         });
@@ -69,6 +72,7 @@ describe('utils', () => {
                 status: 401,
                 statusText: 'Unauthorized',
                 headers: {
+                    has: jest.fn(() => false),
                     get: jest.fn((header) => {
                         if (header === 'www-authenticate') {
                             return 'Basic realm="example"';
@@ -80,12 +84,13 @@ describe('utils', () => {
             
             (fetchClient as jest.Mock).mockResolvedValue(mockResponse);
             
-            const result = await getNtlmChallenge('NTLM TlRMTVNTUABB...', 'https://example.com/');
+            const result = await getNtlmChallenge('NTLM TlRMTVNTUABB...', '', 'https://example.com/');
             
             expect(result).toEqual({
                 success: true,
                 header: null,
-                status: 401
+                status: 401,
+                cookie: ''
             });
         });
         
@@ -94,19 +99,21 @@ describe('utils', () => {
                 status: 500,
                 statusText: 'Internal Server Error',
                 headers: {
+                    has: jest.fn(() => false),
                     get: jest.fn(() => null)
                 }
             };
             
             (fetchClient as jest.Mock).mockResolvedValue(mockResponse);
             
-            const result = await getNtlmChallenge('NTLM TlRMTVNTUABB...', 'https://example.com/');
+            const result = await getNtlmChallenge('NTLM TlRMTVNTUABB...', '', 'https://example.com/');
             
             expect(result).toEqual({
                 success: false,
                 header: null,
                 status: 500,
-                error: 'Error: Internal Server Error'
+                error: 'Error: Internal Server Error',
+                cookie: ''
             });
         });
     });
@@ -120,12 +127,12 @@ describe('utils', () => {
             
             (fetchClient as jest.Mock).mockResolvedValue(mockResponse);
             
-            const result = await getOAuthChallenge('https://example.com/', 'test-client-id');
+            const result = await getOAuthChallenge('https://example.com/', 'test-client-id', 'cookie');
             
             expect(result).toEqual({ challenge: 'test-challenge' });
             expect(fetchClient).toHaveBeenCalledWith(
                 'https://example.com/auth?response_type=code&client_id=test-client-id&state=test-uuid',
-                { method: 'GET' }
+                { method: 'GET', headers: { cookie: 'cookie' } }
             );
         });
         
@@ -140,7 +147,7 @@ describe('utils', () => {
             // Spy on console.log to verify debug output
             const consoleLogSpy = jest.spyOn(console, 'log').mockImplementation();
             
-            await getOAuthChallenge('https://example.com/', 'test-client-id', true);
+            await getOAuthChallenge('https://example.com/', 'test-client-id', 'cookie', true);
 
             expect(consoleLogSpy).toHaveBeenCalled();
 
@@ -208,12 +215,17 @@ describe('utils', () => {
             const result = await processLogin(
                 'https://example.com/',
                 'test-challenge',
-                'NTLM test-token'
+                'NTLM test-token',
+                ''
             );
             
             expect(result).toEqual({ code: 'test-auth-code' });
             expect(fetchClient).toHaveBeenCalledWith('https://example.com/login', {
                 method: 'POST',
+                headers: {
+                    'Content-Type': 'application/json',
+                    cookie: ''
+                },
                 body: JSON.stringify({
                     challenge: 'test-challenge',
                     ssoToken: 'NTLM test-token'
@@ -232,7 +244,8 @@ describe('utils', () => {
             await expect(processLogin(
                 'https://example.com/',
                 'test-challenge',
-                'NTLM test-token'
+                'NTLM test-token',
+                ''
             )).rejects.toThrow('Login failed with status 401');
         });
         
@@ -251,6 +264,7 @@ describe('utils', () => {
                 'https://example.com/',
                 'test-challenge',
                 'NTLM test-token',
+                '',
                 true
             );
             

@@ -224,8 +224,6 @@ export async function exchangeCodeForToken(
             grant_type: "authorization_code",
             client_id: clientId,
             code: code,
-            scope: "offline_access",
-
         }),
     });
     if (debug) {
@@ -257,7 +255,12 @@ export async function refreshAccessToken(
         );
         colorLog("refreshAccessToken URL:", `${issuerUrl}token`, "blue");
         colorLog("refreshAccessToken Client ID:", clientId, "blue");
-        colorLog("refreshAccessToken Refresh Token:", refreshToken, "blue");
+        // Do not log the refresh token itself: it is a long-lived credential.
+        colorLog(
+            "refreshAccessToken Refresh Token:",
+            refreshToken ? "[redacted]" : "[missing]",
+            "blue"
+        );
     }
     const response = await customFetch(`${issuerUrl}token`, {
         method: "POST",

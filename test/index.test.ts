@@ -4,7 +4,7 @@ import fetchMock from 'jest-fetch-mock';
 import type { OAuthChallenge, LoginResponse, TokenResponse, ChallengeResponse } from '../src/types';
 
 // Create mock function implementations
-const mockGetNtlmChallenge = jest.fn<Promise<ChallengeResponse>, [string, string, boolean | undefined]>();
+const mockGetNtlmChallenge = jest.fn<Promise<ChallengeResponse>, [string, string, string, boolean | undefined]>();
 const mockGetOAuthChallenge = jest.fn<Promise<OAuthChallenge>, [string, string, boolean | undefined]>();
 const mockProcessLogin = jest.fn<Promise<LoginResponse>, [string, string, string, boolean | undefined]>();
 const mockExchangeCodeForToken = jest.fn<Promise<TokenResponse>, [string, string, string, boolean | undefined]>();
@@ -14,8 +14,8 @@ const mockParseNtlmHeader = jest.fn<Buffer | null, [string]>();
 
 // Mock the utils module with proper TypeScript typing
 jest.mock('../src/utils', () => ({
-    getNtlmChallenge: (authHeader: string, issuerUrl: string, debug?: boolean): Promise<ChallengeResponse> =>
-        mockGetNtlmChallenge(authHeader, issuerUrl, debug),
+    getNtlmChallenge: (authHeader: string, cookie: string, issuerUrl: string, debug?: boolean): Promise<ChallengeResponse> =>
+        mockGetNtlmChallenge(authHeader, cookie, issuerUrl, debug),
     getOAuthChallenge: (issuerUrl: string, clientId: string, debug?: boolean): Promise<OAuthChallenge> =>
         mockGetOAuthChallenge(issuerUrl, clientId, debug),
     processLogin: (issuerUrl: string, challenge: string, ntlmToken: string, debug?: boolean): Promise<LoginResponse> =>
@@ -92,7 +92,8 @@ describe('handleNtlmAuth', () => {
             status: 'challenge',
             headers: {
                 'WWW-Authenticate': 'NTLM'
-            }
+            },
+            cookie: ''
         });
     });
 
@@ -106,7 +107,7 @@ describe('handleNtlmAuth', () => {
         // Verify the mocks were called correctly
         expect(mockParseNtlmHeader).toHaveBeenCalledWith(testNtlmType1);
         expect(mockGetNtlmMessageType).toHaveBeenCalled();
-        expect(mockGetNtlmChallenge).toHaveBeenCalledWith(testNtlmType1, mockConfig.issuerUrl, undefined);
+        expect(mockGetNtlmChallenge).toHaveBeenCalledWith(testNtlmType1, undefined, mockConfig.issuerUrl, undefined);
         
         // Verify the result
         expect(result.status).toBe('challenge');
