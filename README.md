@@ -54,7 +54,10 @@ import { handleNtlmAuth } from 'ntlm-sso-ory';
 const config = {
     clientId: 'your-client-id',
     issuerUrl: 'https://your-ory-server.com/',
-    debug: false //optional, defaults to false
+    debug: false, //optional, defaults to false
+    // Optional. Scopes requested at authorization time.
+    // To receive a refresh token you MUST include 'offline_access'.
+    scope: ['openid', 'offline_access']
 };
 
 // Example usage with Express
@@ -109,6 +112,8 @@ Handles the NTLM authentication flow with an ORY server.
 - `config` - Configuration object with:
   - `clientId` - ORY client ID
   - `issuerUrl` - Base URL of the ORY server
+  - `debug?` - Enable verbose logging (defaults to `false`)
+  - `scope?` - Scope(s) requested at authorization time, as a string or string array. Include `offline_access` to receive a refresh token.
 
 #### Returns
 
@@ -118,6 +123,40 @@ Promise resolving to an object with:
 - `headers?` - Response headers for NTLM challenges
 - `token?` - Access token on successful authentication
 - `error?` - Error message if authentication fails
+- `refreshToken?` - Refresh token, when `offline_access` was requested via `config.scope`
+- `expiresIn?` - Access token lifetime in seconds
+- `scope?` - Scopes granted for the token
+- `tokenType?` - Token type (e.g. `bearer`)
+
+## Refresh Tokens
+
+To obtain a refresh token, request the `offline_access` scope **at authorization time** by
+setting `config.scope` (per RFC 6749, scope is fixed during the authorization step, not the
+token exchange):
+
+```typescript
+const config = {
+    clientId: 'your-client-id',
+    issuerUrl: 'https://your-ory-server.com/',
+    scope: ['openid', 'offline_access']
+};
+```
+
+When granted, `handleNtlmAuth` returns a `refreshToken` alongside the access token. Use
+`refreshNtlmSession` to exchange it for a new access token:
+
+```typescript
+import { refreshNtlmSession } from 'ntlm-sso-ory';
+
+const result = await refreshNtlmSession(refreshToken, config);
+
+if (result.status === 'success') {
+    // result.token, result.refreshToken, result.expiresIn, ...
+}
+```
+
+> Note: if `offline_access` is not requested, no refresh token is issued and
+> `refreshNtlmSession` cannot be used.
 
 ## License
 
