@@ -123,21 +123,27 @@ export async function getOAuthChallenge(
     clientId: string,
     cookie: string,
     debug?: boolean,
-    customFetch: typeof fetch = fetchClient
+    customFetch: typeof fetch = fetchClient,
+    scope?: string | string[]
 ): Promise<OAuthChallenge> {
     const uuid = crypto.randomUUID();
+    let url = `${issuerUrl}auth?response_type=code&client_id=${clientId}&state=${uuid}`;
+    if (scope) {
+        const scopeValue = Array.isArray(scope) ? scope.join(" ") : scope;
+        url += `&scope=${encodeURIComponent(scopeValue)}`;
+    }
     if (debug) {
         console.log(
             "++++++++++++++++++++++++++++++++++++++++++++ getOAuthChallenge"
         );
         colorLog(
             "getOAuthChallenge URL:",
-            `${issuerUrl}auth?response_type=code&client_id=${clientId}&state=${uuid}`,
+            url,
             "blue"
         );
     }
     const response = await customFetch(
-        `${issuerUrl}auth?response_type=code&client_id=${clientId}&state=${uuid}`,
+        url,
         {
             method: "GET",
             headers:{
@@ -218,6 +224,8 @@ export async function exchangeCodeForToken(
             grant_type: "authorization_code",
             client_id: clientId,
             code: code,
+            scope: "offline_access",
+
         }),
     });
     if (debug) {
@@ -229,6 +237,48 @@ export async function exchangeCodeForToken(
     if (debug) {
         colorLog(
             "++++++++++++++++++++++++++++++++++++++++++++ //exchangeCodeForToken",
+            "",
+            "yellow"
+        );
+    }
+    return response.json();
+}
+
+export async function refreshAccessToken(
+    issuerUrl: string,
+    clientId: string,
+    refreshToken: string,
+    debug?: boolean,
+    customFetch: typeof fetch = fetchClient
+): Promise<TokenResponse> {
+    if (debug) {
+        console.log(
+            "++++++++++++++++++++++++++++++++++++++++++++ refreshAccessToken"
+        );
+        colorLog("refreshAccessToken URL:", `${issuerUrl}token`, "blue");
+        colorLog("refreshAccessToken Client ID:", clientId, "blue");
+        colorLog("refreshAccessToken Refresh Token:", refreshToken, "blue");
+    }
+    const response = await customFetch(`${issuerUrl}token`, {
+        method: "POST",
+        headers: {
+            "Content-Type": "application/x-www-form-urlencoded",
+        },
+        body: new URLSearchParams({
+            grant_type: "refresh_token",
+            client_id: clientId,
+            refresh_token: refreshToken,
+        }),
+    });
+    if (debug) {
+        colorLog("refreshAccessToken Response:", response, "green");
+    }
+    if (!response.ok) {
+        throw new Error(`Token refresh failed with status ${response.status}`);
+    }
+    if (debug) {
+        colorLog(
+            "++++++++++++++++++++++++++++++++++++++++++++ //refreshAccessToken",
             "",
             "yellow"
         );

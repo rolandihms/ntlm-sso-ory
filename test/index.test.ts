@@ -1,4 +1,4 @@
-import { handleNtlmAuth } from '../src';
+import { handleNtlmAuth, refreshNtlmSession } from '../src';
 import { mockConfig } from './setup';
 import fetchMock from 'jest-fetch-mock';
 import type { OAuthChallenge, LoginResponse, TokenResponse, ChallengeResponse } from '../src/types';
@@ -8,22 +8,25 @@ const mockGetNtlmChallenge = jest.fn<Promise<ChallengeResponse>, [string, string
 const mockGetOAuthChallenge = jest.fn<Promise<OAuthChallenge>, [string, string, boolean | undefined]>();
 const mockProcessLogin = jest.fn<Promise<LoginResponse>, [string, string, string, boolean | undefined]>();
 const mockExchangeCodeForToken = jest.fn<Promise<TokenResponse>, [string, string, string, boolean | undefined]>();
+const mockRefreshAccessToken = jest.fn<Promise<TokenResponse>, [string, string, string, boolean | undefined]>();
 const mockGetNtlmMessageType = jest.fn<number | null, [Buffer | Uint8Array]>();
 const mockParseNtlmHeader = jest.fn<Buffer | null, [string]>();
 
 // Mock the utils module with proper TypeScript typing
 jest.mock('../src/utils', () => ({
-    getNtlmChallenge: (authHeader: string, issuerUrl: string, debug?: boolean): Promise<ChallengeResponse> => 
+    getNtlmChallenge: (authHeader: string, issuerUrl: string, debug?: boolean): Promise<ChallengeResponse> =>
         mockGetNtlmChallenge(authHeader, issuerUrl, debug),
-    getOAuthChallenge: (issuerUrl: string, clientId: string, debug?: boolean): Promise<OAuthChallenge> => 
+    getOAuthChallenge: (issuerUrl: string, clientId: string, debug?: boolean): Promise<OAuthChallenge> =>
         mockGetOAuthChallenge(issuerUrl, clientId, debug),
-    processLogin: (issuerUrl: string, challenge: string, ntlmToken: string, debug?: boolean): Promise<LoginResponse> => 
+    processLogin: (issuerUrl: string, challenge: string, ntlmToken: string, debug?: boolean): Promise<LoginResponse> =>
         mockProcessLogin(issuerUrl, challenge, ntlmToken, debug),
-    exchangeCodeForToken: (issuerUrl: string, clientId: string, code: string, debug?: boolean): Promise<TokenResponse> => 
+    exchangeCodeForToken: (issuerUrl: string, clientId: string, code: string, debug?: boolean): Promise<TokenResponse> =>
         mockExchangeCodeForToken(issuerUrl, clientId, code, debug),
-    getNtlmMessageType: (buffer: Buffer | Uint8Array): number | null => 
+    refreshAccessToken: (issuerUrl: string, clientId: string, refreshToken: string, debug?: boolean): Promise<TokenResponse> =>
+        mockRefreshAccessToken(issuerUrl, clientId, refreshToken, debug),
+    getNtlmMessageType: (buffer: Buffer | Uint8Array): number | null =>
         mockGetNtlmMessageType(buffer),
-    parseNtlmHeader: (authorizationHeader: string): Buffer | null => 
+    parseNtlmHeader: (authorizationHeader: string): Buffer | null =>
         mockParseNtlmHeader(authorizationHeader)
 }));
 
@@ -133,7 +136,11 @@ describe('handleNtlmAuth', () => {
         
         expect(result).toEqual({
             status: 'success',
-            token: 'test-token'
+            token: 'test-token',
+            refreshToken: undefined,
+            expiresIn: 3600,
+            scope: 'openid',
+            tokenType: 'bearer'
         });
     });
     
@@ -208,7 +215,7 @@ describe('handleNtlmAuth', () => {
     it('should handle invalid NTLM message', async () => {
         // Return null to simulate invalid NTLM message
         mockParseNtlmHeader.mockReturnValueOnce(null);
-        
+
         const result = await handleNtlmAuth({
             authorization: 'NTLM invalidBase64='
         }, mockConfig);
@@ -216,6 +223,50 @@ describe('handleNtlmAuth', () => {
         expect(result).toEqual({
             status: 'error',
             error: 'Invalid NTLM message'
+        });
+    });
+});
+
+describe('refreshNtlmSession', () => {
+    beforeEach(() => {
+        jest.clearAllMocks();
+    });
+
+    it('should return a refreshed token on success', async () => {
+        mockRefreshAccessToken.mockResolvedValue({
+            access_token: 'new-access-token',
+            refresh_token: 'new-refresh-token',
+            expires_in: 3600,
+            scope: 'openid offline_access',
+            token_type: 'bearer'
+        });
+
+        const result = await refreshNtlmSession('old-refresh-token', mockConfig);
+
+        expect(mockRefreshAccessToken).toHaveBeenCalledWith(
+            mockConfig.issuerUrl,
+            mockConfig.clientId,
+            'old-refresh-token',
+            undefined
+        );
+        expect(result).toEqual({
+            status: 'success',
+            token: 'new-access-token',
+            refreshToken: 'new-refresh-token',
+            expiresIn: 3600,
+            scope: 'openid offline_access',
+            tokenType: 'bearer'
+        });
+    });
+
+    it('should return an error result when the refresh fails', async () => {
+        mockRefreshAccessToken.mockRejectedValue(new Error('Token refresh failed with status 400'));
+
+        const result = await refreshNtlmSession('bad-refresh-token', mockConfig);
+
+        expect(result).toEqual({
+            status: 'error',
+            error: 'Token refresh failed with status 400'
         });
     });
 });
