@@ -4,6 +4,7 @@ import {
     getOAuthChallenge,
     processLogin,
     exchangeCodeForToken,
+    refreshAccessToken,
     getNtlmMessageType,
     parseNtlmHeader,
     getUserDetails,
@@ -17,6 +18,8 @@ export * from "./types";
 export {extractCookieDetails};
 // Export the getUserDetails function directly
 export {getUserDetails};
+// Export the refreshAccessToken function directly
+export {refreshAccessToken};
 
 export async function handleNtlmAuth(
     headers: Record<string, string>,
@@ -100,7 +103,8 @@ export async function handleNtlmAuth(
                 config.clientId,
                 headers.cookie,
                 config.debug,
-                fetchWithCookies
+                fetchWithCookies,
+                config.scope
             );
 
             if (!oauthChallenge || !oauthChallenge.challenge) {
@@ -142,6 +146,10 @@ export async function handleNtlmAuth(
             return {
                 status: "success",
                 token: tokenResponse.access_token,
+                refreshToken: tokenResponse.refresh_token,
+                expiresIn: tokenResponse.expires_in,
+                scope: tokenResponse.scope,
+                tokenType: tokenResponse.token_type,
             };
         } catch (innerError) {
             return {
@@ -163,5 +171,40 @@ export async function handleNtlmAuth(
     } finally {
         // Clean up the cookie jar to ensure cookies don't persist between request lifecycles
         await cleanupCookieJar();
+    }
+}
+
+export async function refreshNtlmSession(
+    refreshToken: string,
+    config: NtlmAuthConfig
+): Promise<NtlmAuthResult> {
+    try {
+        const tokenResponse = await refreshAccessToken(
+            config.issuerUrl,
+            config.clientId,
+            refreshToken,
+            config.debug
+        );
+
+        if (!tokenResponse || !tokenResponse.access_token) {
+            throw new Error("Invalid token response");
+        }
+
+        return {
+            status: "success",
+            token: tokenResponse.access_token,
+            refreshToken: tokenResponse.refresh_token,
+            expiresIn: tokenResponse.expires_in,
+            scope: tokenResponse.scope,
+            tokenType: tokenResponse.token_type,
+        };
+    } catch (error) {
+        return {
+            status: "error",
+            error:
+                error instanceof Error
+                    ? error.message
+                    : "Unknown error occurred",
+        };
     }
 }

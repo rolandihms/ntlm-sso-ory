@@ -3,6 +3,7 @@ import {
     getOAuthChallenge,
     processLogin,
     exchangeCodeForToken,
+    refreshAccessToken,
     getNtlmMessageType,
     parseNtlmHeader
 } from '../src/utils';
@@ -37,6 +38,7 @@ describe('utils', () => {
                 status: 401,
                 statusText: 'Unauthorized',
                 headers: {
+                    has: jest.fn(() => false),
                     get: jest.fn((header) => {
                         if (header === 'www-authenticate') {
                             return 'NTLM TlRMTVNTUAACAAAA...';
@@ -48,17 +50,19 @@ describe('utils', () => {
             
             (fetchClient as jest.Mock).mockResolvedValue(mockResponse);
             
-            const result = await getNtlmChallenge('NTLM TlRMTVNTUABB...', 'https://example.com/');
+            const result = await getNtlmChallenge('NTLM TlRMTVNTUABB...', '', 'https://example.com/');
             
             expect(result).toEqual({
                 success: true,
                 header: 'NTLM TlRMTVNTUAACAAAA...',
-                status: 401
+                status: 401,
+                cookie: ''
             });
             expect(fetchClient).toHaveBeenCalledWith('https://example.com/sso/challenge', {
                 method: 'GET',
                 headers: {
-                    Authorization: 'NTLM TlRMTVNTUABB...'
+                    Authorization: 'NTLM TlRMTVNTUABB...',
+                    cookie: ''
                 }
             });
         });
@@ -68,6 +72,7 @@ describe('utils', () => {
                 status: 401,
                 statusText: 'Unauthorized',
                 headers: {
+                    has: jest.fn(() => false),
                     get: jest.fn((header) => {
                         if (header === 'www-authenticate') {
                             return 'Basic realm="example"';
@@ -79,12 +84,13 @@ describe('utils', () => {
             
             (fetchClient as jest.Mock).mockResolvedValue(mockResponse);
             
-            const result = await getNtlmChallenge('NTLM TlRMTVNTUABB...', 'https://example.com/');
+            const result = await getNtlmChallenge('NTLM TlRMTVNTUABB...', '', 'https://example.com/');
             
             expect(result).toEqual({
                 success: true,
                 header: null,
-                status: 401
+                status: 401,
+                cookie: ''
             });
         });
         
@@ -93,19 +99,21 @@ describe('utils', () => {
                 status: 500,
                 statusText: 'Internal Server Error',
                 headers: {
+                    has: jest.fn(() => false),
                     get: jest.fn(() => null)
                 }
             };
             
             (fetchClient as jest.Mock).mockResolvedValue(mockResponse);
             
-            const result = await getNtlmChallenge('NTLM TlRMTVNTUABB...', 'https://example.com/');
+            const result = await getNtlmChallenge('NTLM TlRMTVNTUABB...', '', 'https://example.com/');
             
             expect(result).toEqual({
                 success: false,
                 header: null,
                 status: 500,
-                error: 'Error: Internal Server Error'
+                error: 'Error: Internal Server Error',
+                cookie: ''
             });
         });
     });
@@ -119,12 +127,12 @@ describe('utils', () => {
             
             (fetchClient as jest.Mock).mockResolvedValue(mockResponse);
             
-            const result = await getOAuthChallenge('https://example.com/', 'test-client-id');
+            const result = await getOAuthChallenge('https://example.com/', 'test-client-id', 'cookie');
             
             expect(result).toEqual({ challenge: 'test-challenge' });
             expect(fetchClient).toHaveBeenCalledWith(
                 'https://example.com/auth?response_type=code&client_id=test-client-id&state=test-uuid',
-                { method: 'GET' }
+                { method: 'GET', headers: { cookie: 'cookie' } }
             );
         });
         
@@ -139,11 +147,59 @@ describe('utils', () => {
             // Spy on console.log to verify debug output
             const consoleLogSpy = jest.spyOn(console, 'log').mockImplementation();
             
-            await getOAuthChallenge('https://example.com/', 'test-client-id', true);
-            
+            await getOAuthChallenge('https://example.com/', 'test-client-id', 'cookie', true);
+
             expect(consoleLogSpy).toHaveBeenCalled();
-            
+
             consoleLogSpy.mockRestore();
+        });
+
+        test('should not include a scope param when scope is not provided', async () => {
+            const mockResponse = {
+                ok: true,
+                json: jest.fn().mockResolvedValue({ challenge: 'test-challenge' })
+            };
+
+            (fetchClient as jest.Mock).mockResolvedValue(mockResponse);
+
+            await getOAuthChallenge('https://example.com/', 'test-client-id', 'cookie', false, fetchClient);
+
+            expect(fetchClient).toHaveBeenCalledWith(
+                'https://example.com/auth?response_type=code&client_id=test-client-id&state=test-uuid',
+                { method: 'GET', headers: { cookie: 'cookie' } }
+            );
+        });
+
+        test('should append a single scope to the query string', async () => {
+            const mockResponse = {
+                ok: true,
+                json: jest.fn().mockResolvedValue({ challenge: 'test-challenge' })
+            };
+
+            (fetchClient as jest.Mock).mockResolvedValue(mockResponse);
+
+            await getOAuthChallenge('https://example.com/', 'test-client-id', 'cookie', false, fetchClient, 'offline_access');
+
+            expect(fetchClient).toHaveBeenCalledWith(
+                'https://example.com/auth?response_type=code&client_id=test-client-id&state=test-uuid&scope=offline_access',
+                { method: 'GET', headers: { cookie: 'cookie' } }
+            );
+        });
+
+        test('should space-join and encode an array of scopes', async () => {
+            const mockResponse = {
+                ok: true,
+                json: jest.fn().mockResolvedValue({ challenge: 'test-challenge' })
+            };
+
+            (fetchClient as jest.Mock).mockResolvedValue(mockResponse);
+
+            await getOAuthChallenge('https://example.com/', 'test-client-id', 'cookie', false, fetchClient, ['openid', 'offline_access']);
+
+            expect(fetchClient).toHaveBeenCalledWith(
+                'https://example.com/auth?response_type=code&client_id=test-client-id&state=test-uuid&scope=openid%20offline_access',
+                { method: 'GET', headers: { cookie: 'cookie' } }
+            );
         });
     });
     
@@ -159,12 +215,17 @@ describe('utils', () => {
             const result = await processLogin(
                 'https://example.com/',
                 'test-challenge',
-                'NTLM test-token'
+                'NTLM test-token',
+                ''
             );
             
             expect(result).toEqual({ code: 'test-auth-code' });
             expect(fetchClient).toHaveBeenCalledWith('https://example.com/login', {
                 method: 'POST',
+                headers: {
+                    'Content-Type': 'application/json',
+                    cookie: ''
+                },
                 body: JSON.stringify({
                     challenge: 'test-challenge',
                     ssoToken: 'NTLM test-token'
@@ -183,7 +244,8 @@ describe('utils', () => {
             await expect(processLogin(
                 'https://example.com/',
                 'test-challenge',
-                'NTLM test-token'
+                'NTLM test-token',
+                ''
             )).rejects.toThrow('Login failed with status 401');
         });
         
@@ -202,6 +264,7 @@ describe('utils', () => {
                 'https://example.com/',
                 'test-challenge',
                 'NTLM test-token',
+                '',
                 true
             );
             
@@ -290,6 +353,89 @@ describe('utils', () => {
             
             expect(consoleLogSpy).toHaveBeenCalled();
             
+            consoleLogSpy.mockRestore();
+        });
+    });
+
+    describe('refreshAccessToken', () => {
+        test('should refresh the access token correctly', async () => {
+            const mockTokenResponse = {
+                access_token: 'new-access-token',
+                refresh_token: 'new-refresh-token',
+                token_type: 'bearer',
+                expires_in: 3600,
+                scope: 'openid offline_access'
+            };
+
+            const mockResponse = {
+                ok: true,
+                json: jest.fn().mockResolvedValue(mockTokenResponse)
+            };
+
+            (fetchClient as jest.Mock).mockResolvedValue(mockResponse);
+
+            const result = await refreshAccessToken(
+                'https://example.com/',
+                'test-client-id',
+                'test-refresh-token'
+            );
+
+            expect(result).toEqual(mockTokenResponse);
+            expect(fetchClient).toHaveBeenCalledWith('https://example.com/token', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+                body: expect.any(URLSearchParams)
+            });
+
+            // Extract and verify the URLSearchParams
+            const callArgs = (fetchClient as jest.Mock).mock.calls[0][1];
+            const bodyParams = new URLSearchParams(callArgs.body.toString());
+            expect(bodyParams.get('grant_type')).toBe('refresh_token');
+            expect(bodyParams.get('client_id')).toBe('test-client-id');
+            expect(bodyParams.get('refresh_token')).toBe('test-refresh-token');
+        });
+
+        test('should throw error for non-ok response', async () => {
+            const mockResponse = {
+                ok: false,
+                status: 400
+            };
+
+            (fetchClient as jest.Mock).mockResolvedValue(mockResponse);
+
+            await expect(refreshAccessToken(
+                'https://example.com/',
+                'test-client-id',
+                'test-refresh-token'
+            )).rejects.toThrow('Token refresh failed with status 400');
+        });
+
+        test('should handle debug mode', async () => {
+            const mockTokenResponse = {
+                access_token: 'new-access-token',
+                token_type: 'bearer',
+                expires_in: 3600,
+                scope: 'openid'
+            };
+
+            const mockResponse = {
+                ok: true,
+                json: jest.fn().mockResolvedValue(mockTokenResponse)
+            };
+
+            (fetchClient as jest.Mock).mockResolvedValue(mockResponse);
+
+            const consoleLogSpy = jest.spyOn(console, 'log').mockImplementation();
+
+            await refreshAccessToken(
+                'https://example.com/',
+                'test-client-id',
+                'test-refresh-token',
+                true
+            );
+
+            expect(consoleLogSpy).toHaveBeenCalled();
+
             consoleLogSpy.mockRestore();
         });
     });
